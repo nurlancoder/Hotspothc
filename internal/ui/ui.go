@@ -99,9 +99,11 @@ type window struct {
 	qrBody  *gtk.Box
 
 	// devices
-	list  *gtk.ListBox
-	rows  map[string]*row
-	order string
+	list       *gtk.ListBox
+	rows       map[string]*row
+	shown      []*gtk.ListBoxRow // in the list, in order
+	renameHint *gtk.Label
+	order      string
 
 	// layout
 	content          *gtk.Box
@@ -495,10 +497,11 @@ func (w *window) buildDevices() *gtk.Box {
 	w.list.SetSelectionMode(gtk.SelectionNone)
 	w.list.SetPlaceholder(empty)
 
-	hint := label("Adı dəyişmək üçün cihazın adına klikləyin, yazın və Enter basın.", "card-caption")
+	w.renameHint = label("Adı dəyişmək üçün cihazın adına klikləyin, yazın və Enter basın.", "card-caption")
+	w.renameHint.SetVisible(false)
 
 	card := vbox(12, "card")
-	appendAll(card, head, w.total, w.list, hint)
+	appendAll(card, head, w.total, w.list, w.renameHint)
 	return card
 }
 
@@ -1110,13 +1113,15 @@ func (w *window) setDevices(report hotspot.DeviceReport) {
 	setClass(w.meter, map[bool]string{true: "full"}[full], "full")
 	w.down.SetText(size(report.Down))
 	w.up.SetText(size(report.Up))
-	w.total.SetText(usage(report.Up, report.Down) + " · tarixçə daxil")
+	w.total.SetText(usage(report.Up, report.Down) + " · bu sessiya")
 	w.listedBadge.SetText(fmt.Sprint(len(report.Devices)))
 	setClass(w.listedBadge, map[bool]string{true: "full"}[full], "full")
 
 	order := ""
+	listed := map[string]bool{}
 	for _, d := range report.Devices {
 		order += d.MAC + " "
+		listed[d.MAC] = true
 		r := w.rows[d.MAC]
 		if r == nil {
 			r = w.newRow(d.MAC)
@@ -1133,10 +1138,21 @@ func (w *window) setDevices(report hotspot.DeviceReport) {
 		}
 	}
 	w.order = order
-	w.list.RemoveAll()
+	// Rows are removed one by one: RemoveAll would also drop the placeholder.
+	for _, r := range w.shown {
+		w.list.Remove(r)
+	}
+	w.shown = w.shown[:0]
+	for mac := range w.rows {
+		if !listed[mac] {
+			delete(w.rows, mac) // from an earlier run, or the hotspot stopped
+		}
+	}
 	for _, d := range report.Devices {
 		w.list.Append(w.rows[d.MAC].box)
+		w.shown = append(w.shown, w.rows[d.MAC].box)
 	}
+	w.renameHint.SetVisible(len(report.Devices) > 0)
 }
 
 func (w *window) onToggle() {

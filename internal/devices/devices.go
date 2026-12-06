@@ -1,5 +1,6 @@
-// Package devices turns the kernel's per-station counters into a persistent
-// per-MAC history. Numbers come only from real counters; nothing is estimated.
+// Package devices turns the kernel's per-station counters into a per-MAC
+// history of one hotspot run. Numbers come only from real counters; nothing is
+// estimated.
 package devices
 
 import (
@@ -120,8 +121,9 @@ type Entry struct {
 	Seen    int64  `json:"seen"` // sample number, to forget the oldest first
 }
 
-// Ledger is the history of all devices, keyed by MAC so that a changed IP
-// never moves traffic to another device.
+// Ledger is the history of the devices of one hotspot run, keyed by MAC so
+// that a changed IP never moves traffic to another device. A new run starts
+// with an empty ledger.
 type Ledger struct {
 	Session string            `json:"session"` // the hotspot run the positions belong to
 	Samples int64             `json:"samples"`
@@ -133,11 +135,10 @@ func (l *Ledger) Update(session string, stations []Station, addresses map[string
 	if l.Devices == nil {
 		l.Devices = map[string]*Entry{}
 	}
-	if session != l.Session { // a new hotspot run: all counters started from zero
+	if session != l.Session { // a new hotspot run: the old one's devices go
 		l.Session = session
-		for _, e := range l.Devices {
-			e.Live = false
-		}
+		l.Samples = 0
+		l.Devices = map[string]*Entry{}
 	}
 	l.Samples++
 	present := map[string]bool{}

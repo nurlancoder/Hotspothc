@@ -645,7 +645,8 @@ func (s *System) removeInterface(r *Record) error {
 	return nil
 }
 
-// StatsPath is the traffic history of AP+STA hotspots. It survives restarts.
+// StatsPath is the traffic history of the current (or last) AP+STA run. A new
+// run replaces it.
 func (s *System) StatsPath() string { return filepath.Join(s.StateDir, "stats.json") }
 
 // sample adds the stations' counters to the history. The file is written when

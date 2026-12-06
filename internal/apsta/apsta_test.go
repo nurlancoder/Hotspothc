@@ -391,7 +391,8 @@ func TestClientLimitIsInHostapdConfig(t *testing.T) {
 	}
 }
 
-func TestTrafficIsCollectedAndSurvivesRestart(t *testing.T) {
+// Each run starts a new history: a restart does not add the earlier run.
+func TestTrafficIsCollectedPerRun(t *testing.T) {
 	s, f := setup(t)
 	const mac = "7a:bb:8c:b7:36:86"
 	total := func() (uint64, uint64) {
@@ -402,7 +403,7 @@ func TestTrafficIsCollectedAndSurvivesRestart(t *testing.T) {
 		return l.Devices[mac].Up, l.Devices[mac].Down
 	}
 	s.Group = os.Getgid()
-	for run, want := range []uint64{300, 600} {
+	for run := range 2 {
 		if err := s.Start(request); err != nil {
 			t.Fatal(run, err)
 		}
@@ -422,7 +423,8 @@ func TestTrafficIsCollectedAndSurvivesRestart(t *testing.T) {
 		}
 		s.Sleep, f.link = func(time.Duration) {}, linkUp
 		delete(f.units, watchUnit)
-		if up, down := total(); up != want || down != uint64(run+1)*1000 {
+		// 300 includes what moved after the last periodic sample.
+		if up, down := total(); up != 300 || down != 1000 {
 			t.Fatal("run", run, up, down)
 		}
 	}

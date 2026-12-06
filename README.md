@@ -2,7 +2,9 @@
 
 CachyOS üçün Go ilə yazılmış GTK4 Wi-Fi hotspot meneceri. Qara–qırmızı tünd dizayn, öz SVG ikon dəsti, telefondan geniş ekrana qədər adaptiv düzən.
 
-> **v0.5.0:** interfeys tam yenidən quruldu (aşağıya baxın). Hotspot məntiqi (backend) dəyişməyib.
+> **v0.5.1:** cihaz siyahısı və trafik yalnız cari sessiyanı göstərir: dayandıranda boşalır, yenidən başladanda sıfırdan başlayır.
+>
+> **v0.5.0:** interfeys tam yenidən quruldu (aşağıya baxın).
 >
 > **Vəziyyət (backend, v0.4.0):** əvvəlki versiyada (0.2.0) AP+STA Intel AX201-də real işə salınıb: `hostapd` başlayıb, bir telefon qoşulub IP alıb, dayandırma təmiz keçib. **0.3.0-ın cihaz siyahısı, trafik statistikası və 8 cihaz limiti real avadanlıqda hələ sınanmayıb.**
 
@@ -29,7 +31,7 @@ CachyOS üçün Go ilə yazılmış GTK4 Wi-Fi hotspot meneceri. Qara–qırmız
 
 - Mənbə kernel-in hər stansiya üçün bayt sayğaclarıdır (`iw station dump`), təxmin yoxdur. Firewall qaydaları dəyişdirilmir.
 - Cihazla kompüter arasındakı **bütün** trafik sayılır (DNS və yerli trafik daxil), yalnız internet yox.
-- MAC ilə saxlanılır, dayandırıb başlatdıqda toplanır, ayrılan cihaz tarixçədə qalır.
+- Siyahı və cəmlər **yalnız cari sessiyaya** aiddir: hotspot dayandırılanda siyahı boşalır, yenidən başladılanda sıfırdan başlayır. Sessiya ərzində ayrılan cihaz «Ayrılıb» kimi qalır. Cihaza verdiyiniz ad (MAC üzrə) saxlanılır.
 - AP+STA-da root nəzarətçi toplayır (tətbiq bağlı olsa da). Cihaz ayrılanda son ~2 saniyənin, qəfil sönmədə son ~10 saniyənin trafiki itə bilər.
 - NetworkManager rejimində (boş adapter) **yalnız tətbiq açıq olanda** toplanır.
 

@@ -33,9 +33,10 @@ type fakeSystem struct {
 	neigh    string // ip -4 neigh of hcap0
 	calls    []string
 	stdin    string
+	runs     int // hotspot starts; each gets its own session token
 }
 
-const phoneMAC = "7a:bb:8c:b7:36:86"
+const phoneMAC, laptopMAC = "7a:bb:8c:b7:36:86", "3c:22:fb:10:aa:01"
 
 func newFake(d string) *fakeSystem {
 	return &fakeSystem{
@@ -64,6 +65,7 @@ func (f *fakeSystem) Run(stdin, name string, args ...string) (string, error) {
 	case line == "iw dev hcap0 info":
 		return "type AP\n", nil
 	case line == "iw dev hcap0 station dump":
+		f.watch()
 		return f.stations, nil
 	case line == "ip -4 neigh show dev hcap0":
 		return f.neigh, nil
@@ -82,16 +84,28 @@ func (f *fakeSystem) Run(stdin, name string, args ...string) (string, error) {
 		return "default via 10.0.0.1 dev wlan0\n", nil
 	case name == "pkexec" && args[len(args)-1] == "ap-start":
 		f.stdin = stdin
-		os.WriteFile(f.apState, []byte(`{"ssid":"Test","share":true,"ready":true,"token":"run1"}`), 0o644)
+		f.runs++
+		os.WriteFile(f.apState, []byte(fmt.Sprintf(`{"ssid":"Test","share":true,"ready":true,"token":"run%d"}`, f.runs)), 0o644)
 	case name == "pkexec" && args[len(args)-1] == "ap-stop":
-		// The root watcher keeps the history of the run that ends.
-		l := &devices.Ledger{}
-		l.Update("run1", devices.ParseStations(f.stations), devices.ParseLeases(""))
-		data, _ := json.Marshal(l)
-		os.WriteFile(f.apStats, data, 0o644)
+		f.watch() // the watcher's final sample
 		os.Remove(f.apState)
 	}
 	return "", nil
+}
+
+// watch does what the root watcher does while a hotspot runs: it adds the
+// stations' counters to its file, which belongs to the current run.
+func (f *fakeSystem) watch() {
+	if _, err := os.Stat(f.apState); err != nil {
+		return
+	}
+	l := &devices.Ledger{}
+	if data, err := os.ReadFile(f.apStats); err == nil {
+		json.Unmarshal(data, l)
+	}
+	l.Update(fmt.Sprint("run", f.runs), devices.ParseStations(f.stations), devices.ParseLeases(""))
+	data, _ := json.Marshal(l)
+	os.WriteFile(f.apStats, data, 0o644)
 }
 
 func (f *fakeSystem) ran(part string) bool {
@@ -116,9 +130,10 @@ type step struct {
 }
 
 // drive runs the steps on the GTK main loop: each waits for its condition,
-// then acts. It returns the name of a step that never became ready.
-func drive(app *gtk.Application, w **window, steps []step) string {
-	stuck := ""
+// then acts. When the loop ends, *stuck names the step that never became
+// ready, or is "" when all ran.
+func drive(app *gtk.Application, w **window, stuck *string, steps []step) {
+	*stuck = "" // set once the steps run; a step that never runs sets it again
 	i, ticks := 0, 0
 	glib.TimeoutAdd(100, func() bool {
 		ticks++
@@ -130,14 +145,13 @@ func drive(app *gtk.Application, w **window, steps []step) string {
 		}
 		if i == len(steps) || ticks > 150 {
 			if i < len(steps) {
-				stuck = steps[i].name
+				*stuck = steps[i].name
 			}
 			app.Quit()
 			return false
 		}
 		return true
 	})
-	return stuck
 }
 
 func readSettings(t *testing.T, w *window) string {
@@ -167,7 +181,7 @@ func TestInteraction(t *testing.T) {
 		w.ssid.SetText("Test")
 		w.password.SetText("s3cret-pass")
 
-		stuck = drive(app, &w, []step{
+		drive(app, &w, &stuck, []step{
 			{"Start is available beside Wi-Fi", func() bool { return w.plan.Concurrent && w.toggle.Sensitive() }, func() {
 				theme := gtk.IconThemeGetForDisplay(gdk.DisplayGetDefault())
 				for _, n := range []string{"hotspot", "hotspot-off", "qr", "sparkle", "copy", "lock", "warning"} {
@@ -273,16 +287,48 @@ func TestInteraction(t *testing.T) {
 				}
 				w.toggle.Activate()
 			}},
-			{"shows stopped, keeps the device", func() bool {
-				return !w.busy && !w.settle && !w.status.Active && w.toggleLabel.Text() == "Başlat" && w.count.Text() == "0/8"
+			{"stopping empties the device list", func() bool {
+				return !w.busy && !w.settle && !w.status.Active && w.toggleLabel.Text() == "Başlat" && w.toggle.Sensitive()
 			}, func() {
-				r := w.rows[phoneMAC]
-				if r.name.Text() != "Mənim telefonum" || r.state.Text() != "Ayrılıb" || !r.box.HasCSSClass("gone") || !w.ssid.Sensitive() {
-					t.Error("history row:", r.name.Text(), r.state.Text())
+				if ph, ok := w.list.FirstChild().(*gtk.Box); !ok || !ph.HasCSSClass("empty") || !ph.Visible() || w.renameHint.Visible() {
+					t.Error("the empty list shows no placeholder")
 				}
-				if !strings.Contains(w.total.Text(), "5.0 MB") {
-					t.Error("history total:", w.total.Text())
+				if len(w.rows) != 0 || w.list.RowAtIndex(0) != nil || w.count.Text() != "0/8" || w.listedBadge.Text() != "0" ||
+					w.down.Text() != "0 B" || w.up.Text() != "0 B" || !strings.Contains(w.total.Text(), "Cəmi 0 B") || !w.ssid.Sensitive() {
+					t.Error("devices of the stopped run still shown:", len(w.rows), w.count.Text(), w.down.Text(), w.total.Text())
 				}
+				// Another device joins the next run.
+				f.mu.Lock()
+				f.stations = "Station " + laptopMAC + " (on hcap0)\n\trx bytes:\t100\n\ttx bytes:\t3000\n\tauthorized:\tyes\n"
+				f.neigh = ""
+				f.mu.Unlock()
+				click(w.toggle)
+			}},
+			{"a new run lists only its own devices", func() bool {
+				return !w.busy && !w.settle && w.status.Active && w.rows[laptopMAC] != nil
+			}, func() {
+				if len(w.rows) != 1 || w.rows[phoneMAC] != nil || w.down.Text() != "2.9 KB" || w.up.Text() != "100 B" ||
+					w.count.Text() != "1/8" || w.listedBadge.Text() != "1" {
+					t.Error("earlier run still listed:", len(w.rows), w.down.Text(), w.up.Text(), w.count.Text())
+				}
+				// A device that leaves during the run stays listed as gone.
+				f.mu.Lock()
+				f.stations = ""
+				f.mu.Unlock()
+				w.refresh()
+			}},
+			{"a device that left this run stays", func() bool {
+				r := w.rows[laptopMAC]
+				return !w.polling && r != nil && r.state.Text() == "Ayrılıb"
+			}, func() {
+				if !w.rows[laptopMAC].box.HasCSSClass("gone") || w.count.Text() != "0/8" || w.down.Text() != "2.9 KB" {
+					t.Error("left device:", w.count.Text(), w.down.Text())
+				}
+				w.toggle.Activate()
+			}},
+			{"stopped again", func() bool {
+				return !w.busy && !w.settle && !w.status.Active && w.toggleLabel.Text() == "Başlat" && len(w.rows) == 0
+			}, func() {
 				f.mu.Lock()
 				f.freq = "5500" // DFS channel: nothing safe is possible
 				f.mu.Unlock()
@@ -398,10 +444,14 @@ func TestScreenshots(t *testing.T) {
 			n := 0
 			return func() bool { n++; return n > 8 } // let a few frames draw
 		}
-		stuck = drive(app, &w, []step{
+		drive(app, &w, &stuck, []step{
 			{"idle", func() bool { return w.checked && w.toggle.Sensitive() }, func() {}},
 			{"idle drawn", settle(), func() { shot("1-idle"); w.toggle.Activate() }},
-			{"running", func() bool { return !w.busy && !w.settle && w.status.Active && len(w.rows) == 4 }, func() {}},
+			{"running", func() bool { return !w.busy && !w.settle && w.status.Active && len(w.rows) == 3 }, func() {
+				if w.rows["a4:83:e7:5c:19:2f"] != nil {
+					t.Error("a device of an earlier run is listed")
+				}
+			}},
 			{"running drawn", settle(), func() { shot("2-running") }},
 			{"invalid", func() bool { return true }, func() {
 				w.toggle.Activate()

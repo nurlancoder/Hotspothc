@@ -1,6 +1,6 @@
 # Builds the package from this source tree: run "make package" in the project.
 pkgname=hotspothc
-pkgver=0.5.0
+pkgver=0.5.1
 pkgrel=1
 pkgdesc="Wi-Fi hotspot manager that keeps your Wi-Fi connection (GTK4)"
 arch=(x86_64)

@@ -69,8 +69,15 @@ func TestLedgerNeverEstimatesOrDoubleCounts(t *testing.T) {
 	}
 	l.Update("s1", st(5, 5, 60), nil) // counters went backwards: reset
 	check("counter reset", 165, 1525)
-	l.Update("s2", st(500, 500, 90), nil) // new hotspot run
-	check("new session", 665, 2025)
+	l.Update("s2", st(500, 500, 90), nil) // new hotspot run: starts from nothing
+	check("new session", 500, 500)
+	if l.Devices[mac].IP != "" || l.Devices[mac].Hostname != "" {
+		t.Fatal("the old run's address was kept:", l.Devices[mac])
+	}
+	l.Update("s3", nil, nil)
+	if len(l.Devices) != 0 {
+		t.Fatal("devices of an earlier run listed:", l.Devices)
+	}
 }
 
 func TestFiles(t *testing.T) {
